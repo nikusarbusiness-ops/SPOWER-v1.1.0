@@ -1,5 +1,5 @@
 
-name: Build Power Plugin
+name: Build and verify Power.jar
 
 on:
   push:
@@ -11,49 +11,57 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: power-build-${{ github.ref }}
-  cancel-in-progress: true
-
 jobs:
   build:
     name: Build and verify Power.jar
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
+      - name: Checkout
+        uses: actions/checkout@v5
 
-      - name: Set up Java 21
+      - name: Setup Java 21
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
 
-      - name: Show project structure
+      - name: Prepare flat project structure
+        shell: bash
         run: |
-          echo "Repository files:"
-          find . -maxdepth 5 -type f | sort | head -300
-          echo "Checking Maven project..."
-          test -f pom.xml
+          mkdir -p src/main/java/de/power
+          mkdir -p src/main/resources
 
-      - name: Build Power Plugin
-        run: mvn --batch-mode --no-transfer-progress clean package
+          find . -maxdepth 1 -type f -name '*.java' \
+            -exec cp {} src/main/java/de/power/ \;
+
+          find . -maxdepth 1 -type f -name '*.yml' \
+            -exec cp {} src/main/resources/ \;
+
+          echo "Java files:"
+          find src/main/java -type f
+
+          echo "Resources:"
+          find src/main/resources -type f
+
+          test -n "$(find src/main/java -name '*.java' -print -quit)"
+          test -s src/main/resources/plugin.yml
+
+      - name: Build with Maven
+        run: mvn --batch-mode clean package
 
       - name: Verify Power.jar
+        shell: bash
         run: |
-          echo "Checking generated JAR..."
           test -s target/Power.jar
 
-          jar tf target/Power.jar > jar-contents.txt
+          jar tf target/Power.jar > contents.txt
 
-          grep -Fxq plugin.yml jar-contents.txt
-          grep -Fxq de/power/Power.class jar-contents.txt
+          grep -Fxq plugin.yml contents.txt
+          grep -Fxq de/power/Power.class contents.txt
 
-          echo "Power.jar successfully built!"
+          echo "Power.jar successfully verified!"
 
       - name: Upload Power.jar
         uses: actions/upload-artifact@v4
