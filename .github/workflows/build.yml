@@ -1,3 +1,4 @@
+
 name: Build and verify Power.jar
 
 on:
@@ -30,16 +31,79 @@ jobs:
           java-version: '21'
           cache: maven
 
-      - name: Check Maven project structure
+      - name: Validate repository
         shell: bash
         run: |
           set -euo pipefail
-          test -f pom.xml || { echo "::error::pom.xml fehlt im Hauptverzeichnis."; exit 1; }
-          test -f src/main/java/de/power/Power.java || { echo "::error::src/main/java/de/power/Power.java fehlt."; exit 1; }
-          test -f src/main/resources/plugin.yml || { echo "::error::src/main/resources/plugin.yml fehlt."; exit 1; }
-          grep -Eq '^name:[[:space:]]*Power([[:space:]]|$)' src/main/resources/plugin.yml || { echo "::error::plugin.yml muss name: Power enthalten."; exit 1; }
-          grep -Eq '^main:[[:space:]]*de\.power\.Power([[:space:]]|$)' src/main/resources/plugin.yml || { echo "::error::plugin.yml muss main: de.power.Power enthalten."; exit 1; }
-          echo "Maven-Projektstruktur ist vorhanden."
+
+          test -f pom.xml
+          test -f Power.java
+          test -f plugin.yml
+
+          echo "Repository files found."
+
+      - name: Prepare Maven source structure
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mkdir -p src/main/java
+          mkdir -p src/main/resources
+
+          # Automatically organize all flat Java files
+          # according to their package declarations.
+
+          count=0
+
+          while IFS= read -r -d '' file; do
+
+            filename=$(basename "$file")
+
+            package_name=$(sed -nE \
+              's/^[[:space:]]*package[[:space:]]+([A-Za-z0-9_.]+)[[:space:]]*;.*/\1/p' \
+              "$file" | head -n 1)
+
+            if [[ -n "$package_name" ]]; then
+              package_path="${package_name//./\/}"
+              destination="src/main/java/$package_path"
+            else
+              destination="src/main/java"
+              echo "::warning::$filename has no package declaration."
+            fi
+
+            mkdir -p "$destination"
+            cp "$file" "$destination/$filename"
+
+            count=$((count + 1))
+
+          done < <(find . -maxdepth 1 -type f -name '*.java' -print0)
+
+          if [[ "$count" -eq 0 ]]; then
+            echo "::error::No Java source files found."
+            exit 1
+          fi
+
+          echo "Prepared $count Java source files."
+
+          # Copy all plugin resources
+          find . -maxdepth 1 -type f \
+            \( -iname '*.yml' -o -iname '*.yaml' -o -iname '*.properties' \) \
+            -exec cp {} src/main/resources/ \;
+
+          test -f src/main/java/de/power/Power.java
+          test -f src/main/resources/plugin.yml
+
+          echo "Maven source structure prepared successfully."
+
+      - name: Verify plugin.yml
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          grep -Eq '^name:[[:space:]]*Power([[:space:]]|$)' src/main/resources/plugin.yml
+          grep -Eq '^main:[[:space:]]*de\.power\.Power([[:space:]]|$)' src/main/resources/plugin.yml
+
+          echo "plugin.yml verified."
 
       - name: Build with Maven
         run: mvn --batch-mode --no-transfer-progress clean package
@@ -48,13 +112,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+
           JAR="target/Power.jar"
-          test -s "$JAR" || { echo "::error::target/Power.jar wurde nicht erstellt."; exit 1; }
+
+          test -s "$JAR"
+
           jar tf "$JAR" > jar-contents.txt
-          grep -Fxq "plugin.yml" jar-contents.txt || { echo "::error::plugin.yml fehlt in der JAR."; exit 1; }
-          grep -Fxq "de/power/Power.class" jar-contents.txt || { echo "::error::de/power/Power.class fehlt in der JAR."; exit 1; }
-          echo "Power.jar erfolgreich erstellt und geprüft."
-          echo "Enthaltene Klassen: $(grep -c '\.class$' jar-contents.txt)"
+
+          grep -Fxq "plugin.yml" jar-contents.txt
+          grep -Fxq "de/power/Power.class" jar-contents.txt
+
+          echo "Power.jar successfully built."
+          echo "Java classes: $(grep -c '\.class$' jar-contents.txt)"
 
       - name: Upload Power.jar
         uses: actions/upload-artifact@v4
