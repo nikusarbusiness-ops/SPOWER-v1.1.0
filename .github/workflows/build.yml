@@ -3,9 +3,9 @@ name: Build Power Plugin
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
   pull_request:
-    branches: [ main, master ]
+    branches: [main, master]
   workflow_dispatch:
 
 permissions:
@@ -21,34 +21,42 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v7
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
 
       - name: Set up Java 21
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
 
-      - name: Verify project structure
+      - name: Show project structure
         run: |
+          echo "Repository files:"
+          find . -maxdepth 5 -type f | sort | head -300
+          echo "Checking Maven project..."
           test -f pom.xml
-          test -f src/main/java/de/power/Power.java
-          test -f src/main/resources/plugin.yml
 
-      - name: Build with Maven
+      - name: Build Power Plugin
         run: mvn --batch-mode --no-transfer-progress clean package
 
-      - name: Verify final plugin JAR
+      - name: Verify Power.jar
         run: |
+          echo "Checking generated JAR..."
           test -s target/Power.jar
+
           jar tf target/Power.jar > jar-contents.txt
+
           grep -Fxq plugin.yml jar-contents.txt
           grep -Fxq de/power/Power.class jar-contents.txt
 
-      - name: Upload verified plugin
-        uses: actions/upload-artifact@v6
+          echo "Power.jar successfully built!"
+
+      - name: Upload Power.jar
+        uses: actions/upload-artifact@v4
         with:
           name: Power-Plugin-JAR
           path: target/Power.jar
