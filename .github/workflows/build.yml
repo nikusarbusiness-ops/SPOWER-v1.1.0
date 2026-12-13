@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: power-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build and verify Power.jar
@@ -18,48 +22,52 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
 
       - name: Setup Java 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
 
-      - name: Prepare flat project structure
+      - name: Verify project structure
         shell: bash
         run: |
-          mkdir -p src/main/java/de/power
-          mkdir -p src/main/resources
+          set -euo pipefail
 
-          find . -maxdepth 1 -type f -name '*.java' \
-            -exec cp {} src/main/java/de/power/ \;
+          test -f pom.xml
+          test -f src/main/java/de/power/Power.java
+          test -f src/main/java/de/power/bat/utils/Messages.java
+          test -f src/main/resources/plugin.yml
 
-          find . -maxdepth 1 -type f -name '*.yml' \
-            -exec cp {} src/main/resources/ \;
-
-          echo "Java files:"
-          find src/main/java -type f
-
-          echo "Resources:"
-          find src/main/resources -type f
-
-          test -n "$(find src/main/java -name '*.java' -print -quit)"
-          test -s src/main/resources/plugin.yml
+          echo "Project structure verified."
 
       - name: Build with Maven
-        run: mvn --batch-mode clean package
+        run: mvn --batch-mode --no-transfer-progress clean package
 
       - name: Verify Power.jar
         shell: bash
         run: |
-          test -s target/Power.jar
+          set -euo pipefail
 
-          jar tf target/Power.jar > contents.txt
+          JAR="target/Power.jar"
+          test -s "$JAR"
 
-          grep -Fxq plugin.yml contents.txt
-          grep -Fxq de/power/Power.class contents.txt
+          jar tf "$JAR" > contents.txt
+
+          for required in \
+            plugin.yml \
+            de/power/Power.class \
+            de/power/bat/utils/Messages.class \
+            de/power/ext/Extensions.class \
+            de/power/eco/ShopManager.class
+          do
+            grep -Fxq "$required" contents.txt || {
+              echo "::error::Missing from JAR: $required"
+              exit 1
+            }
+          done
 
           echo "Power.jar successfully verified!"
 
