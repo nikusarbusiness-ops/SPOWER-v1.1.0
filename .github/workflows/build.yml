@@ -22,70 +22,59 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Set up Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
 
-      - name: Validate repository
+      - name: Check repository
         shell: bash
         run: |
           set -euo pipefail
-
           test -f pom.xml
           test -f Power.java
           test -f plugin.yml
 
-          echo "Repository files found."
-
-      - name: Prepare Maven source structure
+      - name: Prepare Maven project
         shell: bash
         run: |
           set -euo pipefail
 
-          mkdir -p src/main/java
-          mkdir -p src/main/resources
-
-          # Automatically organize all flat Java files
-          # according to their package declarations.
+          mkdir -p src/main/java src/main/resources
 
           count=0
 
           while IFS= read -r -d '' file; do
+            filename="$(basename "$file")"
 
-            filename=$(basename "$file")
-
-            package_name=$(sed -nE \
+            package_name="$(sed -nE \
               's/^[[:space:]]*package[[:space:]]+([A-Za-z0-9_.]+)[[:space:]]*;.*/\1/p' \
-              "$file" | head -n 1)
+              "$file" | head -n 1)"
 
             if [[ -n "$package_name" ]]; then
               package_path="${package_name//./\/}"
               destination="src/main/java/$package_path"
             else
               destination="src/main/java"
-              echo "::warning::$filename has no package declaration."
+              echo "::warning::$filename has no package declaration"
             fi
 
             mkdir -p "$destination"
             cp "$file" "$destination/$filename"
-
             count=$((count + 1))
-
           done < <(find . -maxdepth 1 -type f -name '*.java' -print0)
 
           if [[ "$count" -eq 0 ]]; then
-            echo "::error::No Java source files found."
+            echo "::error::No Java files found"
             exit 1
           fi
 
-          echo "Prepared $count Java source files."
+          echo "Prepared $count Java files"
 
-          # Copy all plugin resources
           find . -maxdepth 1 -type f \
             \( -iname '*.yml' -o -iname '*.yaml' -o -iname '*.properties' \) \
             -exec cp {} src/main/resources/ \;
@@ -93,22 +82,17 @@ jobs:
           test -f src/main/java/de/power/Power.java
           test -f src/main/resources/plugin.yml
 
-          echo "Maven source structure prepared successfully."
-
       - name: Verify plugin.yml
         shell: bash
         run: |
           set -euo pipefail
-
           grep -Eq '^name:[[:space:]]*Power([[:space:]]|$)' src/main/resources/plugin.yml
           grep -Eq '^main:[[:space:]]*de\.power\.Power([[:space:]]|$)' src/main/resources/plugin.yml
 
-          echo "plugin.yml verified."
-
-      - name: Build with Maven
+      - name: Build Power.jar
         run: mvn --batch-mode --no-transfer-progress clean package
 
-      - name: Verify Power.jar
+      - name: Verify generated JAR
         shell: bash
         run: |
           set -euo pipefail
@@ -116,14 +100,13 @@ jobs:
           JAR="target/Power.jar"
 
           test -s "$JAR"
-
           jar tf "$JAR" > jar-contents.txt
 
           grep -Fxq "plugin.yml" jar-contents.txt
           grep -Fxq "de/power/Power.class" jar-contents.txt
 
-          echo "Power.jar successfully built."
-          echo "Java classes: $(grep -c '\.class$' jar-contents.txt)"
+          echo "Power.jar successfully built"
+          echo "Included classes: $(grep -c '\.class$' jar-contents.txt)"
 
       - name: Upload Power.jar
         uses: actions/upload-artifact@v4
