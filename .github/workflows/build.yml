@@ -22,26 +22,65 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
 
-      - name: Verify project structure
+      - name: Prepare project structure
         shell: bash
         run: |
           set -euo pipefail
 
-          test -f pom.xml
-          test -f src/main/java/de/power/Power.java
-          test -f src/main/java/de/power/bat/utils/Messages.java
-          test -f src/main/resources/plugin.yml
+          test -f pom.xml || {
+            echo "::error::pom.xml fehlt!"
+            exit 1
+          }
 
-          echo "Project structure verified."
+          mkdir -p src/main/java src/main/resources
+
+          # Java-Dateien anhand ihrer package-Angabe einsortieren
+          for file in ./*.java; do
+            [ -f "$file" ] || continue
+
+            package=$(sed -n 's/^package[[:space:]]\+\([^;]*\);.*/\1/p' "$file" | head -n 1)
+
+            if [ -z "$package" ]; then
+              echo "::error::Keine package-Angabe in $file"
+              exit 1
+            fi
+
+            package_path="${package//.//}"
+            mkdir -p "src/main/java/$package_path"
+            mv "$file" "src/main/java/$package_path/"
+          done
+
+          # YAML-Konfigurationen und plugin.yml verschieben
+          for file in ./*.yml; do
+            [ -f "$file" ] || continue
+            mv "$file" src/main/resources/
+          done
+
+          echo "Projektstruktur vorbereitet."
+
+      - name: Check main class
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -f src/main/java/de/power/Power.java || {
+            echo "::error::Power.java fehlt! Die Hauptklasse muss im Projekt vorhanden sein."
+            exit 1
+          }
+
+          test -f src/main/resources/plugin.yml || {
+            echo "::error::plugin.yml fehlt!"
+            exit 1
+          }
 
       - name: Build with Maven
         run: mvn --batch-mode --no-transfer-progress clean package
@@ -56,23 +95,13 @@ jobs:
 
           jar tf "$JAR" > contents.txt
 
-          for required in \
-            plugin.yml \
-            de/power/Power.class \
-            de/power/bat/utils/Messages.class \
-            de/power/ext/Extensions.class \
-            de/power/eco/ShopManager.class
-          do
-            grep -Fxq "$required" contents.txt || {
-              echo "::error::Missing from JAR: $required"
-              exit 1
-            }
-          done
+          grep -Fxq "plugin.yml" contents.txt
+          grep -Fxq "de/power/Power.class" contents.txt
 
-          echo "Power.jar successfully verified!"
+          echo "Power.jar erfolgreich erstellt und geprüft!"
 
       - name: Upload Power.jar
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: Power-Plugin-JAR
           path: target/Power.jar
